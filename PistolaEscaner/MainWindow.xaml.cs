@@ -3,7 +3,6 @@ using System.IO.Ports;
 using System.Windows;
 using System.Windows.Media;
 using System.Collections.ObjectModel;
-using System.Linq; // Para usar .FirstOrDefault()
 
 namespace PistolaEscaner
 {
@@ -19,8 +18,6 @@ namespace PistolaEscaner
         {
             InitializeComponent();
             lstHistorial.ItemsSource = Historial; // Conectamos la lista visual con los datos
-
-            // Intentamos conectar al arrancar
             ConfigurarPuerto();
         }
 
@@ -28,35 +25,21 @@ namespace PistolaEscaner
         {
             try
             {
-                // 1. Obtenemos todos los nombres de puertos COM activos (COM1, COM3, etc.)
-                string[] puertosDisponibles = SerialPort.GetPortNames();
-
-                // 2. Buscamos el puerto. Aquí tomamos el primero que encuentre.
-                // Si sabes que tu pistola suele ser el puerto más alto, puedes usar .LastOrDefault()
-                string puertoEncontrado = puertosDisponibles.FirstOrDefault();
-
-                if (string.IsNullOrEmpty(puertoEncontrado))
-                {
-                    lblStatusPort.Text = "SISTEMA: NO SE DETECTAN PUERTOS COM";
-                    ledEstado.Fill = Brushes.Tomato;
-                    return;
-                }
-
-                // 3. Configuramos el puerto con el nombre detectado automáticamente
-                _serialPort = new SerialPort(puertoEncontrado, 9600, Parity.None, 8, StopBits.One);
+                // ⚠️ AJUSTE: Cambia "COM6" por el número de puerto que use tu pistola
+                _serialPort = new SerialPort("COM21", 9600, Parity.None, 8, StopBits.One);
 
                 // Evento que salta cuando la pistola lee algo
                 _serialPort.DataReceived += new SerialDataReceivedEventHandler(RecepcionDeDatos);
 
                 _serialPort.Open();
 
-                // 4. Si llegamos aquí, la conexión es exitosa
-                ledEstado.Fill = new SolidColorBrush(Color.FromRgb(0, 255, 163)); // Verde flúor
-                lblStatusPort.Text = $"MODO AUTO: CONECTADO EN {puertoEncontrado}";
+                // Si se abre bien, ponemos el LED en verde
+                ledEstado.Fill = new SolidColorBrush(Color.FromRgb(0, 255, 163));
+                lblStatusPort.Text = $"CONECTADO EN {_serialPort.PortName}";
             }
             catch (Exception ex)
             {
-                lblStatusPort.Text = $"ERROR DE ENLACE: {ex.Message}";
+                lblStatusPort.Text = "ERROR: NO SE ENCONTRÓ LA PISTOLA";
                 ledEstado.Fill = Brushes.Tomato;
             }
         }
@@ -64,10 +47,10 @@ namespace PistolaEscaner
         private void RecepcionDeDatos(object sender, SerialDataReceivedEventArgs e)
         {
             // Leemos lo que mandó la pistola
-            // Usamos ReadExisting o ReadLine según cómo esté configurado el sufijo de la pistola
             string datosEntrantes = _serialPort.ReadExisting().Trim();
 
-            // Sincronizamos con el hilo de la interfaz (UI Thread)
+            // Como el puerto serie corre en un hilo distinto a la ventana,
+            // usamos Dispatcher.Invoke para poder tocar los elementos visuales.
             Dispatcher.Invoke(() =>
             {
                 if (!string.IsNullOrEmpty(datosEntrantes))
@@ -75,32 +58,20 @@ namespace PistolaEscaner
                     // 1. Actualizamos el texto gigante con efecto Glow
                     txtCodigoGrande.Text = datosEntrantes;
 
-                    // 2. Feedback visual de lectura
+                    // 2. Actualizamos el tipo de código (simulado para impresionar)
                     txtTipoCodigo.Text = $"LECTURA EXITOSA - {DateTime.Now:HH:mm:ss}";
 
-                    // 3. Añadimos al historial (el más nuevo arriba)
-                    Historial.Insert(0, $"{DateTime.Now:HH:mm:ss} >> {datosEntrantes}");
-
-                    // Opcional: Limitar historial a los últimos 20 para no saturar
-                    if (Historial.Count > 20) Historial.RemoveAt(20);
+                    // 3. Añadimos al historial (al principio de la lista)
+                    Historial.Insert(0, $"{DateTime.Now:HH:mm:ss} -> {datosEntrantes}");
                 }
             });
         }
 
-        // Importante: Liberar el puerto al cerrar la App
+        // Cerramos el puerto al cerrar el programa para no dejarlo bloqueado
         protected override void OnClosed(EventArgs e)
         {
-            try
-            {
-                if (_serialPort != null && _serialPort.IsOpen)
-                {
-                    _serialPort.DataReceived -= RecepcionDeDatos; // Desuscribirse
-                    _serialPort.Close();
-                    _serialPort.Dispose();
-                }
-            }
-            catch { /* Ignorar errores al cerrar */ }
-
+            if (_serialPort != null && _serialPort.IsOpen)
+                _serialPort.Close();
             base.OnClosed(e);
         }
     }
